@@ -1,5 +1,6 @@
 """Shared helpers for the agent modules."""
 
+import logging
 import os
 import re
 import sys
@@ -7,7 +8,49 @@ import sys
 from openai import OpenAI
 
 # ---------------------------------------------------------------------------
-# Environment / dotenv loading (#4)
+# Logging setup — configure once here; all pipeline modules use get_logger()
+# ---------------------------------------------------------------------------
+def _configure_logging() -> None:
+    """Set up the root 'pipeline' logger.
+
+    - INFO  → high-level flow (which agent ran, attempt numbers, pass/fail)
+    - DEBUG → verbose detail (char counts, keyword hits, model params)
+
+    Call this once at process startup. Idempotent if called multiple times.
+    """
+    root = logging.getLogger("pipeline")
+    if root.handlers:
+        return  # already configured
+
+    root.setLevel(logging.DEBUG)
+
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setLevel(logging.DEBUG)
+
+    fmt = logging.Formatter(
+        fmt="%(asctime)s [%(levelname)-8s] %(name)-30s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    handler.setFormatter(fmt)
+    root.addHandler(handler)
+    root.propagate = False  # don't double-log via the root logger
+
+
+_configure_logging()
+
+
+def get_logger(name: str) -> logging.Logger:
+    """Return a child logger under the 'pipeline' namespace.
+
+    Usage in each module:
+        from utils import get_logger
+        log = get_logger(__name__)
+    """
+    return logging.getLogger(f"pipeline.{name}")
+
+
+# ---------------------------------------------------------------------------
+# Environment / dotenv loading
 # ---------------------------------------------------------------------------
 try:
     from dotenv import load_dotenv
@@ -31,7 +74,7 @@ def require_api_key() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Shared OpenAI client (#2 — single source of truth, no more duplication)
+# Shared OpenAI client — single source of truth, no more duplication
 # ---------------------------------------------------------------------------
 MODEL = "gpt-4o-mini"  # swap for whichever model your API key has access to
 
@@ -48,13 +91,13 @@ def get_openai_client() -> OpenAI:
 
 
 # ---------------------------------------------------------------------------
-# Code-fence stripping (#6 — robustly extracts the fenced block)
+# Code-fence stripping — robustly extracts the fenced block
 # ---------------------------------------------------------------------------
 def strip_code_fences(text: str) -> str:
     """Extract code from inside ```...``` fences if the model adds them.
 
     Searches for the *first* fenced block anywhere in the text (handles
-    the case where the model adds explanation before the fence).  Falls
+    the case where the model adds explanation before the fence). Falls
     back to returning the whole text if no fence is found.
     """
     text = text.strip()

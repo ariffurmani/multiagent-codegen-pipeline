@@ -12,11 +12,20 @@ to co-occur before routing to SQL, and we check for Python override signals
 that should always win.
 """
 
-SQL_KEYWORDS = ["sql", "query", "select", "database", "table", "join", "insert", "update", "delete", "where", "from"]
+from utils import get_logger
+
+log = get_logger("router")
+
+SQL_KEYWORDS = [
+    "sql", "query", "select", "database", "table", "join",
+    "insert", "update", "delete", "where", "from",
+]
 
 # If any of these appear, it's almost certainly a Python request regardless
 # of SQL keyword matches.
-PYTHON_OVERRIDE_PHRASES = ["in python", "python function", "python script", "python class"]
+PYTHON_OVERRIDE_PHRASES = [
+    "in python", "python function", "python script", "python class",
+]
 
 
 def detect_language(request: str) -> str:
@@ -28,8 +37,15 @@ def detect_language(request: str) -> str:
     lowered = request.lower()
 
     # Explicit Python signals always win
-    if any(phrase in lowered for phrase in PYTHON_OVERRIDE_PHRASES):
-        return "python"
+    for phrase in PYTHON_OVERRIDE_PHRASES:
+        if phrase in lowered:
+            log.debug("Python override phrase matched: %r → routing to python", phrase)
+            return "python"
 
-    sql_hits = sum(1 for kw in SQL_KEYWORDS if kw in lowered)
-    return "sql" if sql_hits >= 2 else "python"
+    matched = [kw for kw in SQL_KEYWORDS if kw in lowered]
+    sql_hits = len(matched)
+    log.debug("SQL keyword hits: %d %s", sql_hits, matched)
+
+    language = "sql" if sql_hits >= 2 else "python"
+    log.debug("Routing decision: %s (threshold=2, hits=%d)", language, sql_hits)
+    return language

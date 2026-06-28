@@ -11,6 +11,10 @@ import subprocess
 import tempfile
 from typing import Tuple
 
+from utils import get_logger
+
+log = get_logger("runner")
+
 
 def run_tests(code: str, tests: str) -> Tuple[bool, str]:
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -22,6 +26,10 @@ def run_tests(code: str, tests: str) -> Tuple[bool, str]:
         with open(test_path, "w") as f:
             f.write(tests)
 
+        log.debug("Wrote code (%d chars) and tests (%d chars) to %s",
+                  len(code), len(tests), tmp_dir)
+        log.info("Running pytest (timeout=15s) ...")
+
         try:
             result = subprocess.run(
                 ["pytest", test_path, "-q", "--tb=short"],
@@ -31,8 +39,7 @@ def run_tests(code: str, tests: str) -> Tuple[bool, str]:
                 timeout=15,
             )
         except subprocess.TimeoutExpired:
-            # Generated code likely contains an infinite loop or hangs.
-            # Report this clearly so the retry prompt can mention it.
+            log.warning("pytest timed out after 15s — possible infinite loop in generated code")
             return False, (
                 "Test run timed out after 15 seconds. "
                 "The generated code may contain an infinite loop or blocking call. "
@@ -41,4 +48,11 @@ def run_tests(code: str, tests: str) -> Tuple[bool, str]:
 
         passed = result.returncode == 0
         output = result.stdout + result.stderr
+
+        if passed:
+            log.info("pytest result: PASSED (returncode=0)")
+        else:
+            log.warning("pytest result: FAILED (returncode=%d)", result.returncode)
+            log.debug("pytest output:\n%s", output.strip())
+
         return passed, output

@@ -19,8 +19,9 @@ import os
 # regardless of how this module is imported.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from utils import strip_code_fences, get_openai_client, MODEL
+from utils import strip_code_fences, get_openai_client, MODEL, get_logger
 
+log = get_logger("test_agent")
 
 SYSTEM_PROMPTS = {
     "python": (
@@ -45,7 +46,11 @@ SYSTEM_PROMPTS = {
 
 def generate_tests(code: str, language: str = "python", request: str = "") -> str:
     """Generate pytest tests for the given code snippet."""
-    user_message = f"Original request:\n{request}\n\nCode under test:\n{code}" if request else code
+    log.info("Calling %s | model=%s | temperature=0.2 | code_len=%d chars",
+             MODEL, language, len(code))
+    user_message = (
+        f"Original request:\n{request}\n\nCode under test:\n{code}" if request else code
+    )
     response = get_openai_client().chat.completions.create(
         model=MODEL,
         messages=[
@@ -54,4 +59,7 @@ def generate_tests(code: str, language: str = "python", request: str = "") -> st
         ],
         temperature=0.2,
     )
-    return strip_code_fences(response.choices[0].message.content)
+    result = strip_code_fences(response.choices[0].message.content)
+    log.debug("Tests received: %d chars | finish_reason=%s",
+              len(result), response.choices[0].finish_reason)
+    return result

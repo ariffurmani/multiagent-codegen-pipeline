@@ -20,8 +20,9 @@ import os
 # regardless of how this module is imported.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from utils import strip_code_fences, get_openai_client, MODEL
+from utils import strip_code_fences, get_openai_client, MODEL, get_logger
 
+log = get_logger("code_agent")
 
 SYSTEM_PROMPTS = {
     "python": (
@@ -50,6 +51,7 @@ SYSTEM_PROMPTS = {
 
 def generate_code(request: str, language: str = "python") -> str:
     """First-pass code generation straight from the user's request."""
+    log.info("Calling %s | model=%s | temperature=0.2", MODEL, language)
     response = get_openai_client().chat.completions.create(
         model=MODEL,
         messages=[
@@ -58,11 +60,18 @@ def generate_code(request: str, language: str = "python") -> str:
         ],
         temperature=0.2,
     )
-    return strip_code_fences(response.choices[0].message.content)
+    result = strip_code_fences(response.choices[0].message.content)
+    log.debug("Code received: %d chars | finish_reason=%s",
+              len(result), response.choices[0].finish_reason)
+    return result
 
 
-def fix_code(request: str, previous_code: str, error_feedback: str, language: str = "python") -> str:
+def fix_code(
+    request: str, previous_code: str, error_feedback: str, language: str = "python"
+) -> str:
     """Regenerate code, grounded in the previous attempt's actual error output."""
+    log.info("Calling %s for fix | model=%s | error_len=%d chars",
+             MODEL, language, len(error_feedback))
     feedback_prompt = (
         f"Original request:\n{request}\n\n"
         f"Previous code:\n{previous_code}\n\n"
@@ -77,4 +86,7 @@ def fix_code(request: str, previous_code: str, error_feedback: str, language: st
         ],
         temperature=0.2,
     )
-    return strip_code_fences(response.choices[0].message.content)
+    result = strip_code_fences(response.choices[0].message.content)
+    log.debug("Fixed code received: %d chars | finish_reason=%s",
+              len(result), response.choices[0].finish_reason)
+    return result
