@@ -108,4 +108,35 @@ python app.py
 - `max_iterations` is capped at 5 in the Gradio slider to keep demo latency
   reasonable - each retry is a full LLM round trip.
 
+## Hardening beyond this
+
+Generated code is executed as a subprocess, which means it runs with the
+same OS-level privileges as whatever started the pipeline. `runner.py`
+mitigates the obvious risks cheaply:
+- CPU time, memory, and process count are capped via `resource.setrlimit`
+  (Unix only - a no-op on Windows), so a runaway or malicious script can't
+  burn CPU forever or fork-bomb the host.
+- A `conftest.py` dropped into the temp run directory blocks outbound
+  socket calls for that test run, so generated code can't make network
+  requests.
+
+This is a real mitigation, not a real sandbox - it still shares the host
+filesystem and kernel with everything else on the machine. Two known
+limitations worth knowing about, not just trusting blindly:
+- `preexec_fn` (used to apply the resource limits) is documented by Python
+  as not fully safe under multi-threaded processes. If this pipeline runs
+  behind a server that handles sync routes via a thread pool (e.g. FastAPI
+  with `def` routes, as in `api.py`), rare hangs are theoretically possible
+  under concurrent load. Low risk at hackathon-scale traffic; worth
+  watching if this sees real concurrent usage.
+- There's no filesystem isolation - generated code can still read/write
+  anywhere the host process's user can, it's just capped on CPU/memory/
+  process count and cut off from the network.
+
+Before exposing this beyond your own machine, the real fix is running the
+subprocess inside a locked-down container instead (no network, read-only
+filesystem except `/tmp`, non-root user, dropped capabilities). That's a
+bigger change than fits in this file, but everything above buys real
+protection in the meantime.
+
 ## Requires Python 3.9+
